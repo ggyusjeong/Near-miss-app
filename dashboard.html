@@ -108,6 +108,7 @@
                 <h2>📊 요약 현황</h2>
                 <div style="display: flex; gap: 10px; align-items: center;">
                     <button id="btn-admin-login" class="btn-report" style="background:#666;" onclick="adminLogin()">🔒 관리자</button>
+                    <button id="btn-logout" class="btn-report" style="background:#999;" onclick="logout()">🚪 로그아웃</button>
                     <button id="btn-report-export" class="btn-report" style="display:none; background:#1976d2;" onclick="generateReport()">📑 보고서 출력</button>
                     <select id="month-filter" class="filter-select" onchange="applyFilter()"><option value="all">전체 기간 보기</option></select>
                 </div>
@@ -206,8 +207,11 @@
         
         let selectedLinkedRows = []; 
 
+        // 예전 버전이 브라우저에 영구 저장해 둔 비밀번호 정리
+        try { localStorage.removeItem('dashboard_pw'); localStorage.removeItem('dashboard_edit_pw'); } catch (e) {}
+
         document.addEventListener("DOMContentLoaded", function() {
-            const savedPw = localStorage.getItem('dashboard_pw');
+            const savedPw = sessionStorage.getItem('dashboard_pw');
             if (savedPw) {
                 document.getElementById('pw-input').value = savedPw;
                 document.getElementById('login-screen').style.display = 'none';
@@ -218,18 +222,18 @@
 
         function checkPassword(isAutoLogin = false) {
             let pw = document.getElementById('pw-input').value;
-            if (!pw && isAutoLogin) pw = localStorage.getItem('dashboard_pw');
+            if (!pw && isAutoLogin) pw = sessionStorage.getItem('dashboard_pw');
             if (!pw) return;
 
-            const fetchUrl = WEBAPP_URL + "?pw=" + encodeURIComponent(pw) + "&t=" + new Date().getTime();
-            fetch(fetchUrl).then(r => r.json()).then(data => {
+            // 비밀번호는 주소(URL)가 아니라 요청 본문(POST)으로 보냅니다.
+            fetch(WEBAPP_URL, { method: 'POST', body: JSON.stringify({ action: "list", pw: pw }) }).then(r => r.json()).then(data => {
                 if (data.error) {
                     if (!isAutoLogin) alert("❌ " + data.error);
-                    document.getElementById('pw-input').value = ""; localStorage.removeItem('dashboard_pw');
+                    document.getElementById('pw-input').value = ""; sessionStorage.removeItem('dashboard_pw');
                     document.getElementById('dashboard-main').style.display = 'none'; document.getElementById('login-screen').style.display = 'block';
                     if (autoRefreshTimer) clearInterval(autoRefreshTimer); return;
                 }
-                localStorage.setItem('dashboard_pw', pw);
+                sessionStorage.setItem('dashboard_pw', pw);
                 document.getElementById('login-screen').style.display = 'none';
                 document.getElementById('dashboard-main').style.display = 'block';
                 
@@ -242,7 +246,7 @@
         }
 
         function checkAdminUi() {
-            if (localStorage.getItem('dashboard_edit_pw')) {
+            if (sessionStorage.getItem('dashboard_edit_pw')) {
                 document.getElementById('btn-admin-login').style.display = 'none';
                 document.getElementById('btn-report-export').style.display = 'block';
             } else {
@@ -251,9 +255,23 @@
             }
         }
 
+        // 로그아웃: 이 브라우저에 남은 비밀번호를 모두 지우고 로그인 화면으로
+        function logout() {
+            sessionStorage.removeItem('dashboard_pw');
+            sessionStorage.removeItem('dashboard_edit_pw');
+            try { localStorage.removeItem('dashboard_pw'); localStorage.removeItem('dashboard_edit_pw'); } catch (e) {}
+            if (autoRefreshTimer) { clearInterval(autoRefreshTimer); autoRefreshTimer = null; }
+            allReportsData = [];
+            document.getElementById('dashboard-content').innerHTML = '';
+            document.getElementById('pw-input').value = '';
+            document.getElementById('dashboard-main').style.display = 'none';
+            document.getElementById('login-screen').style.display = 'block';
+            checkAdminUi();
+        }
+
         function adminLogin() {
             let editPw = prompt("보고서 출력을 위한 '관리자 비밀번호'를 입력하세요.");
-            if (editPw) { localStorage.setItem('dashboard_edit_pw', editPw); checkAdminUi(); }
+            if (editPw) { sessionStorage.setItem('dashboard_edit_pw', editPw); checkAdminUi(); }
         }
 
         function esc(v){return String(v ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
@@ -381,7 +399,7 @@
         }
 
         function generateReport() {
-            let editPw = localStorage.getItem('dashboard_edit_pw');
+            let editPw = sessionStorage.getItem('dashboard_edit_pw');
             if (!editPw) { alert("관리자 권한이 필요합니다."); checkAdminUi(); return; }
 
             const targetMonth = document.getElementById('month-filter').value;
@@ -400,7 +418,7 @@
                 document.getElementById('loading-overlay').style.display = 'none';
                 if (resData.status === "error") {
                     alert("❌ 에러 발생: " + resData.message);
-                    if (resData.message.includes("권한")) { localStorage.removeItem('dashboard_edit_pw'); checkAdminUi(); }
+                    if (resData.message.includes("권한")) { sessionStorage.removeItem('dashboard_edit_pw'); checkAdminUi(); }
                 } else {
                     alert("✅ 보고서가 성공적으로 생성되었습니다!"); window.open(resData.url, '_blank');
                 }
@@ -469,7 +487,7 @@
         function openModal(r) { 
             targetRow = r; pendingStatus = ""; selectedLinkedRows = []; document.getElementById('modal-textarea').value = ""; 
             document.getElementById('custom-modal').style.display = 'flex'; document.getElementById('common-close-btn-wrap').style.display = 'block';
-            let editPw = localStorage.getItem('dashboard_edit_pw');
+            let editPw = sessionStorage.getItem('dashboard_edit_pw');
             if (!editPw) {
                 document.getElementById('modal-pw-section').style.display = 'block'; document.getElementById('modal-btn-section').style.display = 'none'; document.getElementById('modal-text-section').style.display = 'none'; document.getElementById('modal-duplicate-section').style.display = 'none'; document.getElementById('edit-pw-input').focus();
             } else {
@@ -480,7 +498,7 @@
         function savePwAndShowButtons() {
             const pw = document.getElementById('edit-pw-input').value;
             if(!pw) { alert("비밀번호를 입력해주세요."); return; }
-            localStorage.setItem('dashboard_edit_pw', pw);
+            sessionStorage.setItem('dashboard_edit_pw', pw);
             document.getElementById('modal-pw-section').style.display = 'none'; document.getElementById('modal-btn-section').style.display = 'block';
             checkAdminUi();
         }
@@ -533,12 +551,12 @@
         }
 
         function sendUpdate(newStatus, actionText = "", planText = "") {
-            let editPw = localStorage.getItem('dashboard_edit_pw'); if(!editPw) return;
+            let editPw = sessionStorage.getItem('dashboard_edit_pw'); if(!editPw) return;
             document.getElementById('modal-title').innerText = "업데이트 중... ⏳"; document.getElementById('modal-btn-section').style.display = 'none'; document.getElementById('modal-text-section').style.display = 'none';
             fetch(WEBAPP_URL, { method: 'POST', body: JSON.stringify({ action: "update_status", row: targetRow, status: newStatus, edit_pw: editPw, action_taken: actionText, treatment_plan: planText, new_linked_rows: selectedLinkedRows }) })
             .then(res => res.json()).then(resData => {
                 if (resData.status === "error") { 
-                    alert("❌ " + resData.message); localStorage.removeItem('dashboard_edit_pw'); closeModal(); checkAdminUi();
+                    alert("❌ " + resData.message); sessionStorage.removeItem('dashboard_edit_pw'); closeModal(); checkAdminUi();
                 } else { closeModal(); checkPassword(true); } 
             }).catch(err => { alert("⚠️ 통신 오류가 발생했습니다."); closeModal(); });
         }
