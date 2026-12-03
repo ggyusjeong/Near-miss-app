@@ -155,11 +155,13 @@
             }
         });
 
+        function esc(v){return String(v ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+
         function loadRiskData() {
             let pw = localStorage.getItem('dashboard_pw');
             if(!pw) { alert("대시보드 로그인이 필요합니다."); location.href = "dashboard.html"; return; }
 
-            fetch(WEBAPP_URL + "?pw=" + pw + "&type=risk")
+            fetch(WEBAPP_URL + "?pw=" + encodeURIComponent(pw) + "&type=risk")
             .then(r => r.json())
             .then(data => {
                 const container = document.getElementById('risk-content');
@@ -172,23 +174,23 @@
                     let s = parseInt(i.risk_level);
                     let scoreClass = s <= 2 ? "score-low" : (s <= 4 ? "score-mid" : "score-high");
                     let scoreText = s <= 2 ? "낮음 (수용 가능)" : (s <= 4 ? "보통 (개선 필요)" : "높음 (즉각 조치)");
-                    let statusBtn = i.status === "조치전" ? `<span class="status-badge status-조치전" onclick="completeRisk(${i.row})">🚧 조치전 (클릭하여 완료)</span>` : `<span class="status-badge status-완료">✅ 조치완료</span>`;
+                    let statusBtn = i.status === "조치전" ? `<span class="status-badge status-조치전" onclick="completeRisk(${Number(i.row)})">🚧 조치전 (클릭하여 완료)</span>` : `<span class="status-badge status-완료">✅ 조치완료</span>`;
 
                     return `
                     <div class="risk-card">
                         <div class="card-header">
-                            <span class="zone-title">📍 ${i.zone}</span>
+                            <span class="zone-title">📍 ${esc(i.zone)}</span>
                             ${statusBtn}
                         </div>
-                        <div class="data-row"><span class="label">위험 요인</span><span class="value"><strong>${i.factor}</strong></span></div>
-                        <div class="data-row"><span class="label">현재 조치</span><span class="value">${i.current_action}</span></div>
+                        <div class="data-row"><span class="label">위험 요인</span><span class="value"><strong>${esc(i.factor)}</strong></span></div>
+                        <div class="data-row"><span class="label">현재 조치</span><span class="value">${esc(i.current_action)}</span></div>
                         
                         <div class="risk-score ${scoreClass}">위험도: ${s}점<br><span style="font-size:14px; font-weight:normal;">${scoreText}</span></div>
                         
-                        <div class="data-row"><span class="label">개선 대책</span><span class="value" style="color:#1976d2; font-weight:bold;">${i.plan}</span></div>
+                        <div class="data-row"><span class="label">개선 대책</span><span class="value" style="color:#1976d2; font-weight:bold;">${esc(i.plan)}</span></div>
                         <div style="display:flex; justify-content: space-between; border-top: 1px dashed #ddd; padding-top: 10px; margin-top: 10px;">
-                            <div class="data-row" style="margin:0;"><span class="label" style="width:auto; margin-right:5px;">담당:</span><span class="value">${i.manager}</span></div>
-                            <div class="data-row" style="margin:0;"><span class="label" style="width:auto; margin-right:5px;">기한:</span><span class="value">${i.deadline}</span></div>
+                            <div class="data-row" style="margin:0;"><span class="label" style="width:auto; margin-right:5px;">담당:</span><span class="value">${esc(i.manager)}</span></div>
+                            <div class="data-row" style="margin:0;"><span class="label" style="width:auto; margin-right:5px;">기한:</span><span class="value">${esc(i.deadline)}</span></div>
                         </div>
                     </div>`;
                 }).join('');
