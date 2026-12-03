@@ -117,7 +117,10 @@
         // 🔴 반드시 본인의 앱스 스크립트 웹앱 URL로 교체하세요!
         const WEBAPP_URL = "https://script.google.com/macros/s/AKfycbxev7No0cR4LT2zangeNY79zQpi4OP3f-9ujmxWGSbq5VlO3vZCSaCJWjlpeufjMyKT/exec";
         
-        let editPw = localStorage.getItem('dashboard_edit_pw');
+        // 예전 버전이 브라우저에 영구 저장해 둔 비밀번호 정리
+        try { localStorage.removeItem('dashboard_pw'); localStorage.removeItem('dashboard_edit_pw'); } catch (e) {}
+
+        let editPw = sessionStorage.getItem('dashboard_edit_pw');
 
        // 💡 [수정] 페이지 로드 시 실행될 통합 로직
         document.addEventListener("DOMContentLoaded", function() {
@@ -135,7 +138,7 @@
                 setTimeout(() => {
                     if(!editPw) {
                         editPw = prompt("위험성평가 신규 등록을 위해 관리자 비밀번호를 입력하세요.");
-                        if(editPw) localStorage.setItem('dashboard_edit_pw', editPw);
+                        if(editPw) sessionStorage.setItem('dashboard_edit_pw', editPw);
                         else return;
                     }
                     
@@ -158,14 +161,21 @@
         function esc(v){return String(v ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 
         function loadRiskData() {
-            let pw = localStorage.getItem('dashboard_pw');
+            let pw = sessionStorage.getItem('dashboard_pw');
             if(!pw) { alert("대시보드 로그인이 필요합니다."); location.href = "dashboard.html"; return; }
 
-            fetch(WEBAPP_URL + "?pw=" + encodeURIComponent(pw) + "&type=risk")
+            // 비밀번호는 주소(URL)가 아니라 요청 본문(POST)으로 보냅니다.
+            fetch(WEBAPP_URL, { method: 'POST', body: JSON.stringify({ action: "list_risk", pw: pw }) })
             .then(r => r.json())
             .then(data => {
                 const container = document.getElementById('risk-content');
-                if(data.length === 0 || data.error) {
+                if (data.error) {
+                    alert("❌ " + data.error);
+                    sessionStorage.removeItem('dashboard_pw');
+                    location.href = "dashboard.html";
+                    return;
+                }
+                if(data.length === 0) {
                     container.innerHTML = `<div style="grid-column: 1/-1; text-align: center; padding: 50px; background: white; border-radius: 12px;">등록된 위험성평가 데이터가 없습니다.</div>`;
                     return;
                 }
@@ -211,7 +221,7 @@
         function openModal() {
             if(!editPw) {
                 editPw = prompt("관리자 비밀번호를 입력하세요.");
-                if(editPw) localStorage.setItem('dashboard_edit_pw', editPw);
+                if(editPw) sessionStorage.setItem('dashboard_edit_pw', editPw);
                 else return;
             }
             document.getElementById('add-modal').style.display = 'flex';
@@ -232,7 +242,7 @@
             document.querySelector('#add-modal h2').innerText = "저장 중...⏳";
             fetch(WEBAPP_URL, { method: 'POST', body: JSON.stringify(payload) })
             .then(r => r.json()).then(res => {
-                if(res.status === "error") { alert("권한이 없거나 오류가 발생했습니다."); localStorage.removeItem('dashboard_edit_pw'); editPw = null; }
+                if(res.status === "error") { alert("권한이 없거나 오류가 발생했습니다."); sessionStorage.removeItem('dashboard_edit_pw'); editPw = null; }
                 else { alert("등록되었습니다."); location.reload(); }
             });
         }
@@ -240,7 +250,7 @@
         function completeRisk(rowNum) {
             if(!editPw) {
                 editPw = prompt("상태를 변경하기 위한 관리자 비밀번호를 입력하세요.");
-                if(editPw) localStorage.setItem('dashboard_edit_pw', editPw); else return;
+                if(editPw) sessionStorage.setItem('dashboard_edit_pw', editPw); else return;
             }
             if(!confirm("해당 위험요소의 개선조치를 완료 처리하시겠습니까?")) return;
             
