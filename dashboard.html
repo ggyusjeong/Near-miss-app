@@ -16,6 +16,11 @@
         
         #login-screen { text-align: center; background: #ffffff; padding: 40px 20px; border-radius: 12px; border: 1px solid #eee; margin-top: 10vh; max-width: 400px; margin-left: auto; margin-right: auto; }
         #login-screen input { padding: 12px; font-size: 16px; background: #f4f6f9; border: 1px solid #e1e4e8; border-radius: 8px; width: 250px; text-align: center; margin-bottom: 15px; outline: none; }
+        #login-screen .remember-row { display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 14px; color: #555; margin: 0 0 15px 0; cursor: pointer; }
+        #login-screen .remember-row input { width: auto; margin: 0; padding: 0; transform: scale(1.2); }
+        .remember-help { font-size: 12px; color: #999; margin: -8px 0 15px 0; line-height: 1.4; }
+        #refresh-status { text-align: center; font-size: 13px; color: #888; margin-top: 6px; }
+        #refresh-status.warn { color: #e65100; font-weight: bold; }
         #login-screen button { padding: 12px 30px; font-size: 16px; background: #333; color: white; border: none; border-radius: 8px; cursor: pointer; font-weight: bold; width: 276px; }
         
         #dashboard-main { display: none; }
@@ -93,7 +98,9 @@
             <img src="logo.jpg" alt="로고" class="logo-img" onerror="this.style.display='none'">
             <h2>🔒 대시보드 접속</h2>
             <input type="password" id="pw-input" placeholder="비밀번호" onkeypress="if(event.keyCode==13) checkPassword()">
-            <br><button onclick="checkPassword()" id="login-btn">접속하기</button>
+            <label class="remember-row"><input type="checkbox" id="remember-device"> 이 기기에서 로그인 유지 (현황판용)</label>
+            <div class="remember-help">사무실 현황판 태블릿에서만 체크하세요.<br>관리자 비밀번호는 저장되지 않습니다.</div>
+            <button onclick="checkPassword()" id="login-btn">접속하기</button>
         </div>
 
         <!-- 대시보드 -->
@@ -102,6 +109,7 @@
                 <!-- 로고 이미지 -->
                 <img src="logo.jpg" alt="로고" class="logo-img" onerror="console.error('로고 파일을 찾을 수 없습니다.'); this.style.display='none';">
                 <h1>실시간 아차사고 신고 현황판</h1>
+                <div id="refresh-status"></div>
             </div>
             
             <div class="filter-section">
@@ -210,30 +218,125 @@
         // 예전 버전이 브라우저에 영구 저장해 둔 비밀번호 정리
         try { localStorage.removeItem('dashboard_pw'); localStorage.removeItem('dashboard_edit_pw'); } catch (e) {}
 
+        // ===== 현황판(키오스크) 설정 =====
+        const REFRESH_MS = 30000;            // 자동 갱신 주기: 30초
+        const NIGHTLY_RELOAD_HOUR = 4;       // 현황판 모드: 매일 새벽 4시에 페이지 새로고침
+        const KIOSK_KEY = 'kiosk_view_pw';   // '로그인 유지' 시 기기에 저장하는 조회 비밀번호 (관리자 비밀번호는 저장 안 함)
+        let lastSuccessTime = null;
+        let wakeLock = null;
+
+        function getKioskPw() { try { return localStorage.getItem(KIOSK_KEY); } catch (e) { return null; } }
+        function isKioskMode() { return !!getKioskPw(); }
+        function getSavedViewPw() { return sessionStorage.getItem('dashboard_pw') || getKioskPw(); }
+
+        function startAutoRefresh() {
+            if (!autoRefreshTimer) autoRefreshTimer = setInterval(() => checkPassword(true), REFRESH_MS);
+        }
+        function stopAutoRefresh() {
+            if (autoRefreshTimer) { clearInterval(autoRefreshTimer); autoRefreshTimer = null; }
+        }
+
+        function timeStr(d) {
+            return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0') + ':' + String(d.getSeconds()).padStart(2, '0');
+        }
+        function setRefreshStatus(ok, msg) {
+            const el = document.getElementById('refresh-status');
+            if (ok) {
+                el.className = '';
+                el.innerText = `🔄 ${REFRESH_MS / 1000}초마다 자동 갱신 · 마지막 갱신 ${timeStr(lastSuccessTime)}` + (isKioskMode() ? ' · 현황판 모드' : '');
+            } else {
+                el.className = 'warn';
+                el.innerText = `⚠️ ${msg} — 자동으로 다시 시도합니다` + (lastSuccessTime ? ` (마지막 갱신 ${timeStr(lastSuccessTime)})` : '');
+            }
+        }
+
+        function showLoginScreen() {
+            stopAutoRefresh();
+            releaseWakeLock();
+            document.getElementById('dashboard-main').style.display = 'none';
+            document.getElementById('login-screen').style.display = 'block';
+        }
+
+        // 화면 꺼짐 방지 (현황판 모드에서만, 지원하는 브라우저에서만)
+        async function requestWakeLock() {
+            if (!isKioskMode() || !('wakeLock' in navigator) || wakeLock) return;
+            try {
+                wakeLock = await navigator.wakeLock.request('screen');
+                wakeLock.addEventListener('release', () => { wakeLock = null; });
+            } catch (e) { console.warn('화면 켜짐 유지 실패:', e); }
+        }
+        function releaseWakeLock() {
+            if (wakeLock) { try { wakeLock.release(); } catch (e) {} wakeLock = null; }
+        }
+        // 화면이 다시 보이면 화면 켜짐 유지를 다시 걸고 바로 갱신
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible' && document.getElementById('dashboard-main').style.display === 'block') {
+                requestWakeLock();
+                checkPassword(true);
+            }
+        });
+
+        // 새벽 자동 새로고침 (현황판 모드) — 새 버전 반영, 오래 켜 둔 브라우저 정리
+        function scheduleNightlyReload() {
+            const now = new Date();
+            const next = new Date(now);
+            next.setHours(NIGHTLY_RELOAD_HOUR, 0, 0, 0);
+            if (next <= now) next.setDate(next.getDate() + 1);
+            setTimeout(function tryReload() {
+                const modalOpen = ['custom-modal', 'content-read-modal', 'loading-overlay']
+                    .some(id => document.getElementById(id).style.display === 'flex');
+                if (!isKioskMode()) return;
+                if (modalOpen) { setTimeout(tryReload, 10 * 60 * 1000); return; } // 작업 중이면 10분 뒤 다시
+                location.reload();
+            }, next - now);
+        }
+
         document.addEventListener("DOMContentLoaded", function() {
-            const savedPw = sessionStorage.getItem('dashboard_pw');
+            document.getElementById('remember-device').checked = isKioskMode();
+            const savedPw = getSavedViewPw();
             if (savedPw) {
                 document.getElementById('pw-input').value = savedPw;
                 document.getElementById('login-screen').style.display = 'none';
                 document.getElementById('dashboard-main').style.display = 'block';
                 checkPassword(true);
+                startAutoRefresh(); // 태블릿 부팅 직후 와이파이가 늦게 붙어도 계속 재시도
             }
+            scheduleNightlyReload();
         });
 
         function checkPassword(isAutoLogin = false) {
             let pw = document.getElementById('pw-input').value;
-            if (!pw && isAutoLogin) pw = sessionStorage.getItem('dashboard_pw');
+            if (!pw && isAutoLogin) pw = getSavedViewPw();
             if (!pw) return;
+            const rememberChecked = document.getElementById('remember-device').checked;
 
             // 비밀번호는 주소(URL)가 아니라 요청 본문(POST)으로 보냅니다.
             fetch(WEBAPP_URL, { method: 'POST', body: JSON.stringify({ action: "list", pw: pw }) }).then(r => r.json()).then(data => {
                 if (data.error) {
+                    const wrongPw = String(data.error).includes("틀렸");
+                    if (isAutoLogin && !wrongPw) {
+                        // 일시적인 잠금 등: 화면은 그대로 두고 다음 주기에 다시 시도
+                        setRefreshStatus(false, data.error);
+                        return;
+                    }
                     if (!isAutoLogin) alert("❌ " + data.error);
-                    document.getElementById('pw-input').value = ""; sessionStorage.removeItem('dashboard_pw');
-                    document.getElementById('dashboard-main').style.display = 'none'; document.getElementById('login-screen').style.display = 'block';
-                    if (autoRefreshTimer) clearInterval(autoRefreshTimer); return;
+                    if (wrongPw) {
+                        // 비밀번호가 바뀌었거나 틀린 경우에만 저장된 값을 지우고 로그인 화면으로
+                        document.getElementById('pw-input').value = "";
+                        sessionStorage.removeItem('dashboard_pw');
+                        try { localStorage.removeItem(KIOSK_KEY); } catch (e) {}
+                        document.getElementById('remember-device').checked = false;
+                    }
+                    if (!isAutoLogin || wrongPw) showLoginScreen();
+                    return;
                 }
                 sessionStorage.setItem('dashboard_pw', pw);
+                if (!isAutoLogin) {
+                    // 직접 로그인할 때 체크박스 상태대로 '로그인 유지'를 켜거나 끕니다.
+                    try { if (rememberChecked) localStorage.setItem(KIOSK_KEY, pw); else localStorage.removeItem(KIOSK_KEY); } catch (e) {}
+                } else if (isKioskMode() && getKioskPw() !== pw) {
+                    try { localStorage.setItem(KIOSK_KEY, pw); } catch (e) {}
+                }
                 document.getElementById('login-screen').style.display = 'none';
                 document.getElementById('dashboard-main').style.display = 'block';
                 
@@ -241,7 +344,14 @@
 
                 allReportsData = data.reverse(); 
                 updateFilterDropdown(); renderDashboard();
-                if (!autoRefreshTimer) autoRefreshTimer = setInterval(() => checkPassword(true), 10000);
+                lastSuccessTime = new Date();
+                setRefreshStatus(true);
+                startAutoRefresh();
+                requestWakeLock();
+            }).catch(err => {
+                console.error(err);
+                if (isAutoLogin) { setRefreshStatus(false, "서버에 연결할 수 없습니다"); startAutoRefresh(); }
+                else alert("⚠️ 서버에 연결할 수 없습니다. 인터넷 연결을 확인해주세요.");
             });
         }
 
@@ -259,8 +369,10 @@
         function logout() {
             sessionStorage.removeItem('dashboard_pw');
             sessionStorage.removeItem('dashboard_edit_pw');
-            try { localStorage.removeItem('dashboard_pw'); localStorage.removeItem('dashboard_edit_pw'); } catch (e) {}
-            if (autoRefreshTimer) { clearInterval(autoRefreshTimer); autoRefreshTimer = null; }
+            try { localStorage.removeItem('dashboard_pw'); localStorage.removeItem('dashboard_edit_pw'); localStorage.removeItem(KIOSK_KEY); } catch (e) {}
+            stopAutoRefresh();
+            releaseWakeLock();
+            document.getElementById('remember-device').checked = false;
             allReportsData = [];
             document.getElementById('dashboard-content').innerHTML = '';
             document.getElementById('pw-input').value = '';
