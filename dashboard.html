@@ -256,6 +256,8 @@
             if (editPw) { localStorage.setItem('dashboard_edit_pw', editPw); checkAdminUi(); }
         }
 
+        function esc(v){return String(v ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+
         function extractMonth(d) { let m = String(d).match(/(\d{4})[-. /년]+(\d{1,2})/); return m ? `${m[1]}년 ${m[2].padStart(2, '0')}월` : null; }
         
         function updateFilterDropdown() {
@@ -337,12 +339,12 @@
 
             // 6. 켜져 있는 필터들을 모아서 화면 태그로 렌더링
             let activeTags = [];
-            if (locationFilter) activeTags.push(`<span class="active-filter-tag" onclick="clearFilter('location')" title="클릭 시 해제">📍 [${locationFilter}] 모아보기 ✖️</span>`);
+            if (locationFilter) activeTags.push(`<span class="active-filter-tag" onclick="clearFilter('location')" title="클릭 시 해제">📍 [${esc(locationFilter)}] 모아보기 ✖️</span>`);
             if (linkedGroupFilter) {
                 let groupNumbers = String(linkedGroupFilter).split(',').map(n => parseInt(n) - 1).join(', #');
                 activeTags.push(`<span class="active-filter-tag" onclick="clearFilter('group')" title="클릭 시 해제">🔗 통합 처리 건 (#${groupNumbers} 번) 모아보기 ✖️</span>`);
             }
-            if (statusFilter) activeTags.push(`<span class="active-filter-tag" onclick="clearFilter('status')" title="클릭 시 해제">📌 [${statusFilter}] 상태 모아보기 ✖️</span>`);
+            if (statusFilter) activeTags.push(`<span class="active-filter-tag" onclick="clearFilter('status')" title="클릭 시 해제">📌 [${esc(statusFilter)}] 상태 모아보기 ✖️</span>`);
             
             const tagsContainer = document.getElementById('active-filters-container');
             tagsContainer.innerHTML = activeTags.join(' ');
@@ -352,8 +354,8 @@
             contentDiv.innerHTML = finalDisplayData.length === 0 ? '<div class="empty-msg">데이터가 없습니다.</div>' : finalDisplayData.slice(0, displayLimit).map(i => {
                 let status = i.status || "접수", b = status.includes("완료") ? "status-완료" : (status.includes("처리중") ? "status-처리중" : "status-접수");
                 let action = '';
-                if (status.includes("완료") && i.action_taken) action = `<div class="action-result"><strong>✅ 조치 내역:</strong><br>${i.action_taken}</div>`;
-                else if (status.includes("처리중") && i.treatment_plan) action = `<div class="plan-result"><strong>🚧 처리 계획:</strong><br>${i.treatment_plan}</div>`;
+                if (status.includes("완료") && i.action_taken) action = `<div class="action-result"><strong>✅ 조치 내역:</strong><br>${esc(i.action_taken)}</div>`;
+                else if (status.includes("처리중") && i.treatment_plan) action = `<div class="plan-result"><strong>🚧 처리 계획:</strong><br>${esc(i.treatment_plan)}</div>`;
                 else if (status.includes("처리중")) action = `<div class="plan-result"><strong>🚧 처리 계획:</strong><br>입력된 계획이 없습니다.</div>`;
                 else action = `<div class="wait-result"><strong>⏳ 조치 대기 중</strong><br>담당자가 내용을 확인하고 있습니다.</div>`;
                 
@@ -361,16 +363,16 @@
                 if (i.linked_group) {
                     let others = String(i.linked_group).split(',').map(n => parseInt(n) - 1).filter(n => n !== (i.row - 1));
                     if(others.length > 0) {
-                        linkBadgeHtml = `<div class="linked-badge" onclick="filterByLinkedGroup('${i.linked_group}')" title="클릭 시 묶여있는 통합 건들만 모아봅니다">🔗 통합 처리 건 (#${others.join(', #')} 번)</div>`;
+                        linkBadgeHtml = `<div class="linked-badge" data-group="${esc(i.linked_group)}" onclick="filterByLinkedGroup(this.dataset.group)" title="클릭 시 묶여있는 통합 건들만 모아봅니다">🔗 통합 처리 건 (#${others.join(', #')} 번)</div>`;
                     }
                 }
 
                 return `
                 <div class="report-card">
                     <div class="report-header">
-                        <span class="report-id">#${i.row-1}</span><span class="location-badge" onclick="filterByLocation('${i.location}')" title="클릭 시 장소로 모아봅니다">📍 ${i.location}</span><span class="date-text">${i.date}</span><span class="status-badge ${b}" onclick="openModal(${i.row})">${status} 🔄</span>
+                        <span class="report-id">#${Number(i.row)-1}</span><span class="location-badge" data-loc="${esc(i.location)}" onclick="filterByLocation(this.dataset.loc)" title="클릭 시 장소로 모아봅니다">📍 ${esc(i.location)}</span><span class="date-text">${esc(i.date)}</span><span class="status-badge ${b}" onclick="openModal(${Number(i.row)})">${esc(status)} 🔄</span>
                     </div>
-                    ${linkBadgeHtml}<div class="description" onclick="showContentModal(${i.row})">${i.description}</div>${action}
+                    ${linkBadgeHtml}<div class="description" onclick="showContentModal(${Number(i.row)})">${esc(i.description)}</div>${action}
                 </div>`;
             }).join('');
             
@@ -503,7 +505,7 @@
                 let s = item.status || "접수";
                 if(item.row !== targetRow && !s.includes("완료")) {
                     let shortDesc = item.description.length > 20 ? item.description.substring(0, 20) + '...' : item.description;
-                    html += `<div style="margin-bottom: 8px; display: flex; align-items: center;"><input type="checkbox" value="${item.row}" id="check-${item.row}" style="margin-right: 10px; transform: scale(1.3);"><label for="check-${item.row}" style="cursor: pointer; font-size: 14px; line-height:1.2;"><strong>#${item.row - 1} [${item.location}]</strong><br><span style="color:#666;">${shortDesc}</span></label></div>`;
+                    html += `<div style="margin-bottom: 8px; display: flex; align-items: center;"><input type="checkbox" value="${item.row}" id="check-${item.row}" style="margin-right: 10px; transform: scale(1.3);"><label for="check-${item.row}" style="cursor: pointer; font-size: 14px; line-height:1.2;"><strong>#${item.row - 1} [${esc(item.location)}]</strong><br><span style="color:#666;">${esc(shortDesc)}</span></label></div>`;
                 }
             });
             document.getElementById('duplicate-checkbox-list').innerHTML = html || '<p style="color:#666;">연계할 수 있는 미완료 신고가 없습니다.</p>';
